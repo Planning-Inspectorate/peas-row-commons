@@ -89,6 +89,28 @@ describe('buildDownloadDocument', () => {
 			});
 		});
 
+		it('should link the empty-selection error to the first checkbox', async () => {
+			const req = mockReq({
+				params: {},
+				body: {
+					selectedFiles: [],
+					caseId: 'case-123',
+					returnUrl: '/cases/case-123/folder'
+				},
+				session: {}
+			});
+			const res = mockRes();
+
+			await buildDownloadDocument(service as any)(req, res);
+
+			assert.deepStrictEqual(readSessionData(req, 'case-123', 'filesErrors', [], 'folder'), [
+				{
+					text: 'Select file(s) to download',
+					href: '#checkboxes-all'
+				}
+			]);
+		});
+
 		for (const scanStatus of ['fail', 'pending', 'not-a-real-status', undefined, null]) {
 			it(`should not download a file whose virus scan status is "${scanStatus}"`, async () => {
 				mockDb.document.findMany.mock.mockImplementation(() =>
@@ -207,7 +229,7 @@ describe('buildDownloadDocument', () => {
 						'<p class="govuk-body">Scan failed for files in this folder:</p>' +
 						'<ul class="govuk-list govuk-list--bullet"><li>virus-file-1.ext</li><li>virus-file-2.ext</li><li>virus-file-3.ext</li><li>virus-file-bad-data.ext</li><li>virus-file-undefined.ext</li></ul>' +
 						'<p class="govuk-body">These files cannot be downloaded.</p>',
-					href: '#'
+					href: '#checkboxes-all'
 				}
 			]);
 			assert.strictEqual(res.redirect.mock.calls[0].arguments[0], '/cases/case-123/case-folders/folder-1/my-folder');
@@ -245,7 +267,7 @@ describe('buildDownloadDocument', () => {
 						'<p class="govuk-body">Scan failed for files in this folder:</p>' +
 						'<ul class="govuk-list govuk-list--bullet"><li>virus-file.ext</li></ul>' +
 						'<p class="govuk-body">These files cannot be downloaded.</p>',
-					href: '#'
+					href: '#checkboxes-all'
 				}
 			]);
 
@@ -283,7 +305,7 @@ describe('buildDownloadDocument', () => {
 						'<p class="govuk-body">Scan failed for files in this folder:</p>' +
 						'<ul class="govuk-list govuk-list--bullet"><li>file&lt;b&gt;&amp;.pdf</li></ul>' +
 						'<p class="govuk-body">These files cannot be downloaded.</p>',
-					href: '#'
+					href: '#checkboxes-all'
 				}
 			]);
 		});

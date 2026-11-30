@@ -51,7 +51,7 @@ export function buildDownloadDocument(service: ManageService): AsyncRequestHandl
 					filesErrors: [
 						{
 							text: 'Select file(s) to download',
-							href: '#'
+							href: '#checkboxes-all'
 						}
 					]
 				},
@@ -86,7 +86,7 @@ export function buildDownloadDocument(service: ManageService): AsyncRequestHandl
 								'<p class="govuk-body">Scan failed for files in this folder:</p>' +
 								`<ul class="govuk-list govuk-list--bullet">${failingFileNamesHtml}</ul>` +
 								'<p class="govuk-body">These files cannot be downloaded.</p>',
-							href: '#'
+							href: '#checkboxes-all'
 						}
 					]
 				},
