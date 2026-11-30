@@ -15,6 +15,12 @@ async function run(): Promise<void> {
 
 	const config = loadBuildConfig();
 
+	// MOJ resolves GOV.UK imports from node_modules; core only adds repoRoot to Sass load paths.
+	// TODO HRP-772 - move to core util and remove from here.
+	process.env.SASS_PATH = [path.join(repoRoot, 'node_modules'), process.env.SASS_PATH]
+		.filter(Boolean)
+		.join(path.delimiter);
+
 	await runBuild({
 		staticDir: config.staticDir,
 		srcDir: config.srcDir,
