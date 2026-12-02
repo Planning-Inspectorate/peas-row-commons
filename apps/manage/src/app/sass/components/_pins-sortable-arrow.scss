@@ -1,0 +1,35 @@
+/**
+* Sortable header arrow, driven purely by the aria-sort attribute.
+* The arrow is decorative and hidden from screen readers.
+*/
+@mixin pins-sortable-arrow($size: 1.15em, $gap: 0.15em) {
+	.govuk-table__header[aria-sort] > .govuk-link {
+		box-sizing: border-box;
+		display: inline-flex;
+		align-items: center;
+		min-width: 0;
+		max-width: 100%;
+		white-space: nowrap;
+	}
+
+	.govuk-table__header[aria-sort] > .govuk-link::after {
+		flex-shrink: 0;
+		width: $size;
+		height: $size;
+		margin-left: $gap;
+
+		// keeps the arrow visible in Windows High Contrast mode
+		forced-color-adjust: none;
+		content: '';
+		background-color: currentcolor;
+		clip-path: polygon(37% 43%, 50% 18%, 63% 43%, 37% 43%, 37% 55%, 63% 55%, 50% 80%, 37% 55%);
+	}
+
+	.govuk-table__header[aria-sort='ascending'] > .govuk-link::after {
+		clip-path: polygon(50% 26%, 77% 74%, 23% 74%);
+	}
+
+	.govuk-table__header[aria-sort='descending'] > .govuk-link::after {
+		clip-path: polygon(23% 26%, 77% 26%, 50% 74%);
+	}
+}
