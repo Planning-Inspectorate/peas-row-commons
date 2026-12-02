@@ -42,7 +42,7 @@
     "@azure/storage-blob": "^12.34.0",
     "@eslint/js": "^10.0.1",
     "@ministryofjustice/frontend": "^12.0.1",
-    "@planning-inspectorate/core": "^1.15.1",
+    "@planning-inspectorate/core": "^1.15.2",
     "@planning-inspectorate/dynamic-forms": "^5.1.2",
     "@prisma/adapter-mssql": "^7.10.1",
     "@prisma/client": "^7.10.1",
