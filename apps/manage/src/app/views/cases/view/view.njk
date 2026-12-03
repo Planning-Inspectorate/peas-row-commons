@@ -25,7 +25,7 @@
         }) }}
     {% endif %}
     <div class="govuk-grid-row">
-        <div class="govuk-grid-column-two-thirds">
+        <div class="govuk-grid-column-full">
             <h2 class="govuk-hint govuk-!-margin-bottom-0">
                 {{ reference }}
             </h2>
@@ -58,138 +58,77 @@
                 {% endif %}
             </div>
 
-            <hr class="govuk-section-break govuk-section-break--m govuk-section-break--visible govuk-!-margin-top-0">
-
-            <p class="govuk-body govuk-!-font-weight-bold">Summary card list</p>
-            {% set allSections = [] %}
-
-            {% for section in summaryListData.sections %}
-                {% if section.list.rows.length %}
-                    {% set allSections = (allSections.push({
-                        heading: section.heading,
-                        href: "#" + (section.heading | lower | replace(' ', '-'))
-                    }), allSections) %}
-                {% endif %}
-            {% endfor %}
-
-            {% set allSections = (allSections.push({
-                heading: "Case audit log",
-                href: "#case-audit-log"
-            }), allSections) %}
-
-            <ul class="govuk-list govuk-!-margin-bottom-0">
-                {% for item in allSections %}
-                    {% if loop.index0 < 3 %}
-                        <li data-cy="summary-link-{{ item.heading | lower | replace(' ', '-') }}">
-                            <a href="{{ item.href }}" class="govuk-link govuk-link--no-visited-state">{{ item.heading }}</a>
+            <nav class="moj-sub-navigation pins-sub-navigation" aria-label="Case navigation">
+                <ul class="moj-sub-navigation__list">
+                    {% for tab in viewTabs %}
+                        <li class="moj-sub-navigation__item {% if currentTab == tab.id %}moj-sub-navigation__item--active{% endif %}">
+                            <a class="moj-sub-navigation__link"
+                               {% if currentTab == tab.id %}aria-current="page"{% endif %}
+                               href="{{ baseUrl }}/{{ tab.id }}">
+                                {{ tab.displayName }}
+                            </a>
                         </li>
-                    {% endif %}
-                {% endfor %}
-            </ul>
+                    {% endfor %}
+                </ul>
+            </nav>
 
-            {% if allSections.length > 3 %}
-                
-                {% set remainingCount = allSections.length - 3 %}
-
-                {% set hiddenLinksHtml %}
-                    <ul class="govuk-list govuk-!-margin-bottom-0 govuk-!-margin-top-0">
-                        {% for item in allSections %}
-                            {% if loop.index0 >= 3 %}
-                                <li data-cy="summary-link-{{ item.heading | lower | replace(' ', '-') }}">
-                                    <a href="{{ item.href }}" class="govuk-link govuk-link--no-visited-state">{{ item.heading }}</a>
-                                </li>
-                            {% endif %}
-                        {% endfor %}
-                    </ul>
-                {% endset %}
-
-                {# Default expanded when viewing page for first time after creation. ID has to be unique for this to work. #}
-                {{ govukAccordion({
-                    id: "more-sections-accordion-" + caseId,
-                    classes: "pins-accordion-hide-controls pins-clean-accordion",
-                    showSectionText: "Show " + remainingCount + " more sections",
-                    hideSectionText: "Hide",
-                    items: [
-                        {
-                            expanded: expandSectionList,
-                            content: {
-                                html: hiddenLinksHtml
-                            }
-                        }
-                    ],
-                    attributes: { "data-cy": "more-sections-accordion" }
-                }) }}
-                
-            {% endif %}
-
-            <p class="govuk-body govuk-!-font-weight-bold">Case notes actions</p>
-            {{ govukDetails({
-                summaryText: allCaseNotesCount + ' case notes',
-                html: caseNotes({
-                    baseUrl: baseUrl,
-                    notes: notes,
-                    max: 4,
-                    totalNotes: allCaseNotesCount
-                }, _csrf)
-            }) }}
         </div>
     </div>
     <div class="govuk-grid-row">
         <div class="govuk-grid-column-full">
             {% for section in summaryListData.sections %}
-                {% if section.list.rows.length %}
+                {% set sectionTab = "overview" %}
+
+                {% if loop.index0 in procedureSectionIndexes %}
+                    {% set sectionTab = "procedures" %}
+                    {% elif loop.index0 in outcomeSectionIndexes %}
+                    {% set sectionTab = "outcome" %}
+                    {% elif section.heading == "Overview" %}
+                    {% set sectionTab = "overview" %}
+                    {% elif section.heading == "Team" %}
+                    {% set sectionTab = "team" %}
+                    {% elif section.heading == "Timetable" %}
+                    {% set sectionTab = "timetable" %}
+                    {% elif section.heading == "Key contacts" %}
+                    {% set sectionTab = "contacts" %}
+                    {% elif section.heading == "Invoicing" %}
+                    {% set sectionTab = "invoicing" %}
+                {% endif %}
+
+                {% if section.list.rows.length and sectionTab == currentTab %}
+                    {% if currentTab == "overview" or currentTab == "procedures" or currentTab == "outcome" %}
+                        <h2 class="govuk-heading-m">{{ section.heading }}</h2>
+                    {% endif %}
+
                     {{ govukSummaryList({
-                        card: {
-                            title: {
-                                text: section.heading
-                            },
-                            attributes: {id: section.heading | lower | replace(' ', '-')}
-                        },
-                        rows: section.list.rows
+                        rows: section.list.rows,
+                        attributes: { id: section.heading | lower | replace(' ', '-') }
                     }) }}
                 {% endif %}
             {% endfor %}
 
-            {{ govukSummaryList({
-                card: {
-                    title: {
-                        text: "Case audit log"
-                    },
-                    attributes: {id: "case-audit-log"}
-                },
-                rows: [
-                    {
-                        key: {
-                            text: "Last modified date"
-                        },
-                        value: {
-                            html: lastModifiedDate.date + "<br>" + lastModifiedDate.time if lastModifiedDate.date else "-"
+            {% if currentTab == "history" %}
+                {{ govukSummaryList({
+                    rows: [
+                        {
+                            key: { text: "Last modified date" },
+                            value: {
+                            html: lastModifiedDate.date + "<br>" + lastModifiedDate.time
+                            if lastModifiedDate.date else "-"
                         }
-                    },
-                    {
-                        key: {
-                            text: "Last modified by"
                         },
-                        value: {
-                            text: lastModifiedBy if lastModifiedBy else "-"
-                        }
-                    },
-                    {
-                        key: {
-                            text: "Case closed date"
+                        {
+                            key: { text: "Last modified by" },
+                            value: { text: lastModifiedBy if lastModifiedBy else "-" }
                         },
-                        value: {
-                            html: closedDate.date if closedDate.date else "-"
-                        }
-                    },
-                    {
-                        key: {
-                            text: "Case history"
+                        {
+                            key: { text: "Case closed date" },
+                            value: { text: closedDate.date if closedDate.date else "-" }
                         },
-                        value: {
-                            html: ""
-                        },
-                        actions: {
+                        {
+                            key: { text: "Case history" },
+                            value: { text: "" },
+                            actions: {
                             items: [
                                 {
                                     href: baseUrl + "/case-history",
@@ -198,9 +137,20 @@
                                 }
                             ]
                         }
-                    }
-                ]
-            }) }}
+                        }
+                    ]
+                }) }}
+            {% endif %}
+            {% if currentTab == "case-notes" %}
+                <div class="govuk-grid-column-two-thirds">
+                    {{ caseNotes({
+                        baseUrl: baseUrl,
+                        notes: notes,
+                        max: 4,
+                        totalNotes: allCaseNotesCount
+                    }, _csrf) }}
+                </div>
+            {% endif %}
         </div>
     </div>
 {% endblock %}
