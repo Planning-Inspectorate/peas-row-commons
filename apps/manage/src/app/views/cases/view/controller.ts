@@ -14,6 +14,7 @@ import type { AuditService } from '../../../audit/index.ts';
 import { hasAnyContacts } from '../contacts-download/index.ts';
 import { createJourney, JOURNEY_ID } from './journey.ts';
 import { getQuestions } from './questions.ts';
+import { VIEW_TAB_ID, VIEW_TABS } from './tabs.ts';
 import { caseToViewModel } from './view-model.ts';
 
 const caseToViewInclude = {
@@ -119,10 +120,29 @@ export function buildViewCaseDetails(): ViewCaseHandler {
 		const caseName = res.locals?.journeyResponse?.answers?.name;
 		const caseNotes = res.locals?.journeyResponse?.answers?.caseNotes;
 		const allCaseNotesCount = res.locals?.journeyResponse?.answers?._count?.Notes || 0;
-
-		const firstVisit = req?.query?.firstVisit;
+		const procedureSectionIndexes = res.locals.journey.sections
+			.map((section, index) => (/^procedure-\d+$/.test(section.segment) ? index : -1))
+			.filter((index) => index !== -1);
 
 		const id = getStringParam(req.params, 'id');
+
+		const requestedTab = req.params.tab;
+		const hasProcedures = procedureSectionIndexes.length > 0;
+		const hasOutcome = (res.locals?.journeyResponse?.answers?.outcomeDetails ?? []).some(
+			(decision) => decision.outcomeId
+		);
+		const viewTabs = VIEW_TABS.filter(
+			(tab) => (!tab.requiresProcedures || hasProcedures) && (!tab.requiresOutcome || hasOutcome)
+		);
+		const currentTab = viewTabs.some((tab) => tab.id === requestedTab) ? requestedTab : VIEW_TAB_ID.OVERVIEW;
+		const outcomeStart = res.locals.journey.sections.findIndex((section) => section.segment === 'outcome');
+		const outcomeEnd = res.locals.journey.sections.findIndex(
+			(section) => section.segment === 'additional-resource-locations'
+		);
+		const outcomeSectionIndexes = res.locals.journey.sections
+			.map((_, index) => index)
+			.filter((index) => hasOutcome && index >= outcomeStart && index < outcomeEnd);
+		const firstVisit = req?.query?.firstVisit;
 
 		const caseUpdated = readSessionData(req, id, 'updated', { section: '', message: '' });
 
@@ -140,21 +160,28 @@ export function buildViewCaseDetails(): ViewCaseHandler {
 		const sectionName = matchedSection?.name || '';
 		const customMessage = typeof caseUpdated === 'object' ? caseUpdated.message : '';
 		const hasUpdate = !!sectionName || !!customMessage;
+		const sectionTabUrl = matchedSection
+			? `${baseUrl}/${getSectionTabId(matchedSection, res.locals.journey.sections.indexOf(matchedSection), procedureSectionIndexes, outcomeSectionIndexes)}`
+			: undefined;
 
 		const hasContacts = hasAnyContacts(res.locals?.journeyResponse?.answers ?? {});
 
 		await list(req, res, '', {
 			caseId: id,
 			reference,
-			caseName,
 			notes: caseNotes || [],
 			allCaseNotesCount,
+			caseName,
+			currentTab,
+			viewTabs,
+			procedureSectionIndexes,
+			outcomeSectionIndexes,
 			baseUrl,
 			backLinkUrl: res.locals.backLinkUrl || '/cases',
 			backLinkText: 'Back to all cases',
 			caseUpdatedParams: {
 				updated: hasUpdate,
-				html: hasUpdate ? buildSuccessHtml(sectionName, customMessage) : ''
+				html: hasUpdate ? buildSuccessHtml(sectionName, customMessage, sectionTabUrl) : ''
 			},
 			hasContacts,
 			lastModifiedDate,
@@ -335,7 +362,7 @@ function clearAllSessionData(req: Request, res: Response, id: string) {
  *
  * Replaces spaces with hyphens for consistency in URL
  */
-export function buildSuccessHtml(section?: string | undefined, customMessage?: string) {
+export function buildSuccessHtml(section?: string | undefined, customMessage?: string, tabUrl = '') {
 	const message = escapeHtml(customMessage || 'Case has been updated.');
 
 	if (!section) {
@@ -350,7 +377,7 @@ export function buildSuccessHtml(section?: string | undefined, customMessage?: s
 	return `
 		<p class="govuk-notification-banner__heading">
 			${message}
-			<a class="govuk-notification-banner__link" href="#${safeAnchorId}">Return to section</a>
+						<a class="govuk-notification-banner__link" href="${tabUrl}#${safeAnchorId}">Return to section</a>
     </p>
 	`;
 }
@@ -364,4 +391,22 @@ function getCaseUsers(caseToView: CaseToView): string[] {
 	];
 
 	return [...new Set(userIds.filter(isDefined))];
+}
+
+function getSectionTabId(
+	section: Section,
+	sectionIndex: number,
+	procedureSectionIndexes: number[],
+	outcomeSectionIndexes: number[]
+): string {
+	if (procedureSectionIndexes.includes(sectionIndex)) return VIEW_TAB_ID.PROCEDURES;
+	if (outcomeSectionIndexes.includes(sectionIndex)) return VIEW_TAB_ID.OUTCOME;
+
+	const tabIdByHeading: Record<string, string> = {
+		Team: VIEW_TAB_ID.TEAM,
+		Timetable: VIEW_TAB_ID.TIMETABLE,
+		'Key contacts': VIEW_TAB_ID.CONTACTS,
+		Invoicing: VIEW_TAB_ID.INVOICING
+	};
+	return tabIdByHeading[section.name] ?? VIEW_TAB_ID.OVERVIEW;
 }
