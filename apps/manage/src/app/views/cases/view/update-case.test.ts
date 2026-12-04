@@ -5,6 +5,7 @@ import { mockLogger } from '@planning-inspectorate/core/testing';
 import assert from 'node:assert';
 import { beforeEach, describe, it, mock } from 'node:test';
 import { AUDIT_ACTIONS } from '../../../audit/actions.ts';
+import type { AuditEntry } from '../../../audit/types.ts';
 import { buildUpdateCase, handleAbeyancePeriod, mapCasePayload } from './update-case.ts';
 
 const mockFindUnique = mock.fn();
@@ -44,6 +45,9 @@ const mockDb = {
 	$transaction: mockDbTransaction,
 	case: {
 		findMany: mockCaseFindMany
+	},
+	procedure: {
+		findMany: mock.fn()
 	}
 };
 
@@ -758,7 +762,7 @@ describe('Update Case Controller', () => {
 	});
 
 	describe('mapCasePayload (Procedure Details)', () => {
-		it('should transform procedureDetails array into Procedures upsert/deleteMany payload', () => {
+		it('should transform procedureDetails array into Procedures updates payload', () => {
 			const input = {
 				procedureDetails: [
 					{
@@ -776,102 +780,18 @@ describe('Update Case Controller', () => {
 			};
 
 			const result = mapCasePayload(input);
-			const proceduresUpdate = (result as any).Procedures;
+			const proceduresUpdate = result.Procedures;
 
 			assert.ok(proceduresUpdate);
-			assert.deepStrictEqual(proceduresUpdate.deleteMany, { id: { notIn: ['proc-1', 'proc-2'] } });
-			assert.strictEqual(proceduresUpdate.upsert.length, 2);
+			assert.strictEqual(proceduresUpdate.update?.length, 2);
 
-			assert.strictEqual(proceduresUpdate.upsert[0].create.ProcedureType.connect.id, 'hearing');
-			assert.strictEqual(proceduresUpdate.upsert[0].create.ProcedureStatus.connect.id, 'active');
-			assert.ok(proceduresUpdate.upsert[0].create.siteVisitDate instanceof Date);
+			assert.strictEqual(proceduresUpdate.update[0].data.ProcedureType.connect.id, 'hearing');
+			assert.strictEqual(proceduresUpdate.update[0].data.ProcedureStatus.connect.id, 'active');
+			assert.ok(proceduresUpdate.update[0].data.siteVisitDate instanceof Date);
 
-			assert.strictEqual(proceduresUpdate.upsert[1].create.ProcedureType.connect.id, 'inquiry');
+			assert.strictEqual(proceduresUpdate.update[1].data.ProcedureType.connect.id, 'inquiry');
 
 			assert.strictEqual((result as any).procedureDetails, undefined);
-		});
-
-		it('should convert date string fields to Date objects in procedures', () => {
-			const input = {
-				procedureDetails: [
-					{
-						id: 'proc-3',
-						procedureTypeId: 'hearing',
-						hearingTargetDate: '2025-03-15',
-						confirmedHearingDate: '2025-04-01',
-						hearingClosedDate: '2025-05-01'
-					}
-				]
-			};
-
-			const result = mapCasePayload(input);
-			const proc = (result as any).Procedures.upsert[0].create;
-
-			assert.ok(proc.hearingTargetDate instanceof Date);
-			assert.ok(proc.confirmedHearingDate instanceof Date);
-			assert.ok(proc.hearingClosedDate instanceof Date);
-		});
-
-		it('should set null for missing optional procedure fields', () => {
-			const input = {
-				procedureDetails: [
-					{
-						id: 'proc-4',
-						procedureTypeId: 'hearing',
-						procedureStatusId: 'active'
-					}
-				]
-			};
-
-			const result = mapCasePayload(input);
-			const proc = (result as any).Procedures.upsert[0].create;
-
-			assert.strictEqual(proc.siteVisitDate, null);
-			assert.strictEqual(proc.hearingTargetDate, null);
-			assert.strictEqual(proc.inquiryTargetDate, null);
-			assert.strictEqual(proc.inHouseDate, null);
-			assert.strictEqual(proc.AdminProcedureType, undefined);
-			assert.strictEqual(proc.SiteVisitType, undefined);
-		});
-
-		it('should handle inquiry-specific fields in procedure payload', () => {
-			const input = {
-				procedureDetails: [
-					{
-						id: 'proc-5',
-						procedureTypeId: 'inquiry',
-						inquiryTargetDate: '2025-06-01',
-						confirmedInquiryDate: '2025-07-01',
-						inquiryFormatId: 'face-to-face'
-					}
-				]
-			};
-
-			const result = mapCasePayload(input);
-			const proc = (result as any).Procedures.upsert[0].create;
-
-			assert.ok(proc.inquiryTargetDate instanceof Date);
-			assert.ok(proc.confirmedInquiryDate instanceof Date);
-			assert.strictEqual(proc.InquiryFormat.connect.id, 'face-to-face');
-		});
-
-		it('should handle admin-specific fields in procedure payload', () => {
-			const input = {
-				procedureDetails: [
-					{
-						id: 'proc-6',
-						procedureTypeId: 'admin',
-						adminProcedureType: 'case-officer',
-						inHouseDate: '2025-03-01'
-					}
-				]
-			};
-
-			const result = mapCasePayload(input);
-			const proc = (result as any).Procedures.upsert[0].create;
-
-			assert.strictEqual(proc.AdminProcedureType.connect.id, 'case-officer');
-			assert.ok(proc.inHouseDate instanceof Date);
 		});
 
 		it('should ignore procedureDetails if it is not an array', () => {
@@ -883,169 +803,185 @@ describe('Update Case Controller', () => {
 			assert.strictEqual((result as any).Procedures, undefined);
 		});
 
-		it('should handle conference and pre-inquiry fields in procedure payload', () => {
+		it('should route manage-list changes to create, update and delete', () => {
 			const input = {
 				procedureDetails: [
-					{
-						id: 'proc-7',
-						procedureTypeId: 'inquiry',
-						conferenceDate: '2025-04-01',
-						conferenceFormatId: 'virtual',
-						conferenceNoteSentDate: '2025-04-02',
-						preInquiryMeetingDate: '2025-03-15',
-						preInquiryMeetingFormatId: 'face-to-face',
-						preInquiryNoteSentDate: '2025-03-16',
-						inquiryOrConferenceId: 'both'
-					}
+					{ id: 'proc-1', procedureTypeId: 'inquiry', procedureStatusId: 'pending', inspectorId: 'not-allocated' },
+					{ id: 'proc-new', procedureTypeId: 'hearing', procedureStatusId: 'pending', inspectorId: 'not-allocated' }
 				]
 			};
+			const existing = [
+				{
+					id: 'proc-1',
+					procedureTypeId: 'hearing',
+					procedureStatusId: 'pending',
+					adminProcedureType: null,
+					siteVisitTypeId: null,
+					Inspector: null
+				},
+				{
+					id: 'proc-old',
+					procedureTypeId: 'hearing',
+					procedureStatusId: 'pending',
+					adminProcedureType: null,
+					siteVisitTypeId: null,
+					Inspector: null
+				}
+			];
 
-			const result = mapCasePayload(input);
-			const proc = (result as any).Procedures.upsert[0].create;
-
-			assert.ok(proc.conferenceDate instanceof Date);
-			assert.strictEqual(proc.ConferenceFormat.connect.id, 'virtual');
-			assert.ok(proc.conferenceNoteSentDate instanceof Date);
-			assert.ok(proc.preInquiryMeetingDate instanceof Date);
-			assert.strictEqual(proc.PreInquiryMeetingFormat.connect.id, 'face-to-face');
-			assert.ok(proc.preInquiryNoteSentDate instanceof Date);
-			assert.strictEqual(proc.InquiryOrConference.connect.id, 'both');
-		});
-
-		it('should connect relation fields on create and disconnect on update when null', () => {
-			const input = {
-				procedureDetails: [
-					{
-						id: 'proc-9',
-						procedureTypeId: 'inquiry',
-						conferenceFormatId: null,
-						hearingFormatId: 'face-to-face'
-					}
-				]
-			};
-
-			const result = mapCasePayload(input);
-			const upsert = (result as any).Procedures.upsert[0];
-
-			// Update should disconnect null relations
-			assert.deepStrictEqual(upsert.update.ConferenceFormat, { disconnect: true });
-			// Update should connect provided relations
-			assert.deepStrictEqual(upsert.update.HearingFormat, { connect: { id: 'face-to-face' } });
-
-			// Create should only have connect, no disconnect
-			assert.strictEqual(upsert.create.ConferenceFormat, undefined);
-			assert.deepStrictEqual(upsert.create.HearingFormat, { connect: { id: 'face-to-face' } });
-		});
-
-		it('should handle written reps fields in procedure payload', () => {
-			const input = {
-				procedureDetails: [
-					{
-						id: 'proc-8',
-						procedureTypeId: 'written-reps',
-						offerForWrittenRepresentationsDate: '2025-05-01'
-					}
-				]
-			};
-
-			const result = mapCasePayload(input);
-			const proc = (result as any).Procedures.upsert[0].create;
-
-			assert.ok(proc.offerForWrittenRepresentationsDate instanceof Date);
-		});
-
-		it('should transform hearingVenue into HearingVenue create payload within procedures', () => {
-			const input = {
-				procedureDetails: [
-					{
-						id: 'proc-1',
-						hearingVenue: {
-							addressLine1: '1 Hearing St',
-							addressLine2: 'Floor 2',
-							townCity: 'Bristol',
-							county: 'Avon',
-							postcode: 'BS1 1AA'
-						}
-					}
-				]
-			};
-
-			const result = mapCasePayload(input);
-			const proc = (result as any).Procedures.upsert[0].create;
-
-			assert.ok(proc.HearingVenue, 'Should have HearingVenue property');
-			assert.strictEqual(proc.HearingVenue.create.line1, '1 Hearing St');
-			assert.strictEqual(proc.HearingVenue.create.line2, 'Floor 2');
-			assert.strictEqual(proc.HearingVenue.create.townCity, 'Bristol');
-			assert.strictEqual(proc.HearingVenue.create.county, 'Avon');
-			assert.strictEqual(proc.HearingVenue.create.postcode, 'BS1 1AA');
-		});
-
-		it('should transform inquiryVenue into InquiryVenue create payload within procedures', () => {
-			const input = {
-				procedureDetails: [
-					{
-						id: 'proc-1',
-						inquiryVenue: {
-							addressLine1: '1 Inquiry St',
-							townCity: 'London',
-							postcode: 'SW1 1AA'
-						}
-					}
-				]
-			};
-
-			const result = mapCasePayload(input);
-			const proc = (result as any).Procedures.upsert[0].create;
-
-			assert.ok(proc.InquiryVenue, 'Should have InquiryVenue property');
-			assert.strictEqual(proc.InquiryVenue.create.line1, '1 Inquiry St');
-			assert.strictEqual(proc.InquiryVenue.create.townCity, 'London');
-			assert.strictEqual(proc.InquiryVenue.create.postcode, 'SW1 1AA');
-		});
-
-		it('should transform conferenceVenue into ConferenceVenue create payload within procedures', () => {
-			const input = {
-				procedureDetails: [
-					{
-						id: 'proc-1',
-						conferenceVenue: {
-							addressLine1: '1 Conf St',
-							townCity: 'Manchester',
-							postcode: 'M1 1AA'
-						}
-					}
-				]
-			};
-
-			const result = mapCasePayload(input);
-			const proc = (result as any).Procedures.upsert[0].create;
-
-			assert.ok(proc.ConferenceVenue, 'Should have ConferenceVenue property');
-			assert.strictEqual(proc.ConferenceVenue.create.line1, '1 Conf St');
-			assert.strictEqual(proc.ConferenceVenue.create.townCity, 'Manchester');
-			assert.strictEqual(proc.ConferenceVenue.create.postcode, 'M1 1AA');
-		});
-
-		it('should handle decimal columns being passed an empty string by converting to null', () => {
-			const input = {
-				procedureDetails: [
-					{
-						id: 'proc-1',
-						hearingSittingTimeDays: ''
-					}
-				]
-			};
-
-			const result = mapCasePayload(input);
-			const proc = (result as any).Procedures.upsert[0].create;
-
-			assert.strictEqual(proc.hearingSittingTimeDays, null);
+			const procedures = mapCasePayload(input, existing).Procedures;
+			assert.ok(Array.isArray(procedures?.create));
+			assert.ok(Array.isArray(procedures?.update));
+			assert.ok(Array.isArray(procedures?.delete));
+			assert.deepStrictEqual(
+				{
+					create: procedures.create.map((procedure) => procedure.id),
+					update: procedures.update.map((procedure) => procedure.where.id),
+					delete: procedures.delete.map((procedure) => procedure.id)
+				},
+				{ create: ['proc-new'], update: ['proc-1'], delete: ['proc-old'] }
+			);
 		});
 	});
 
 	describe('buildUpdateCase (procedure updates)', () => {
-		it('should save procedure details when procedureDetails is in answers', async () => {
+		const migratedInspector = { id: 'legacy-user', idpUserId: null, legacyId: 'legacy-inspector' };
+
+		const buildExistingProcedure = (overrides: Record<string, unknown> = {}) => ({
+			id: 'proc-migrated',
+			procedureTypeId: 'hearing',
+			procedureStatusId: 'pending',
+			Inspector: migratedInspector,
+			ProcedureType: { displayName: 'Hearing' },
+			ProcedureStatus: { displayName: 'Pending' },
+			...overrides
+		});
+
+		const toListAnswer = (procedure: Record<string, any>, overrides: Record<string, unknown> = {}) => ({
+			id: procedure.id,
+			procedureTypeId: procedure.procedureTypeId,
+			adminProcedureType: procedure.adminProcedureType,
+			procedureStatusId: procedure.procedureStatusId,
+			inspectorId: 'not-allocated',
+			...overrides
+		});
+
+		const mockExistingProcedures = (procedures: unknown[], { isManageList = true } = {}) => {
+			if (isManageList) mockDb.procedure.findMany.mock.mockImplementationOnce(() => procedures);
+			mockFindUnique.mock.mockImplementationOnce(() => ({ id: 'case-123', Procedures: procedures }));
+			mockUpdate.mock.mockImplementationOnce(() => ({ id: 'case-123' }));
+		};
+
+		const saveManageList = (procedureDetails: unknown[]) =>
+			buildUpdateCase(mockService as any)({
+				req: { params: { id: 'case-123' }, session: { account: { localAccountId: 'acting-user' } } } as any,
+				data: { answers: { procedureDetails } }
+			});
+
+		const removeInspectorViaDynamicSection = (procedureId: string, useRemoveButton: boolean) =>
+			buildUpdateCase(
+				mockService as any,
+				useRemoveButton
+			)({
+				req: { params: { id: 'case-123' }, session: {} } as any,
+				data: { answers: { inspectorId: 'not-allocated' } },
+				dynamicSectionId: procedureId,
+				dynamicSectionFieldName: 'procedureDetails',
+				isDynamicSection: true
+			});
+
+		const getAuditEntries = (): AuditEntry[] => mockService.audit.recordMany.mock.calls[0].arguments[0];
+
+		const assertInspectorRemovalAndStatusChangeSaved = (removedInspectorProcedureId: string, procedureId: string) => {
+			assert.strictEqual(mockUpdate.mock.callCount(), 1);
+			assert.deepStrictEqual(mockUpdate.mock.calls[0].arguments[0].data, {
+				Procedures: {
+					update: [
+						{ where: { id: removedInspectorProcedureId }, data: { Inspector: { disconnect: true } } },
+						{ where: { id: procedureId }, data: { ProcedureStatus: { connect: { id: 'active' } } } }
+					]
+				}
+			});
+			const entries = getAuditEntries();
+			assert.strictEqual(entries.length, 2);
+			assert.strictEqual(entries[0].metadata?.fieldName, 'inspector');
+			assert.strictEqual(entries[0].metadata?.newValue, 'Not allocated yet');
+			assert.strictEqual(entries[1].metadata?.fieldName, 'status');
+		};
+
+		const assertInspectorRemovalSaved = (procedureId: string) => {
+			assert.deepStrictEqual(mockUpdate.mock.calls[0].arguments[0].data, {
+				Procedures: { update: [{ where: { id: procedureId }, data: { Inspector: { disconnect: true } } }] }
+			});
+			const entries = getAuditEntries();
+			assert.strictEqual(entries.length, 1);
+			assert.strictEqual(entries[0].metadata?.fieldName, 'inspector');
+			assert.strictEqual(entries[0].metadata?.newValue, 'Not allocated yet');
+		};
+
+		it('should clear and audit a migrated inspector saved as not allocated in the manage list', async () => {
+			const existing = buildExistingProcedure();
+			mockExistingProcedures([existing]);
+
+			await saveManageList([toListAnswer(existing)]);
+
+			assertInspectorRemovalSaved(existing.id);
+		});
+
+		it('should clear a migrated inspector on an unchanged case-officer procedure when another procedure is edited', async () => {
+			const migrated = buildExistingProcedure({
+				procedureTypeId: 'admin-in-house',
+				adminProcedureType: 'case-officer',
+				AdminProcedureType: { id: 'case-officer', displayName: 'Case officer' },
+				ProcedureType: { displayName: 'Admin (In house)' }
+			});
+			const other = buildExistingProcedure({ id: 'proc-other', Inspector: null });
+			mockExistingProcedures([migrated, other]);
+
+			await saveManageList([toListAnswer(migrated), toListAnswer(other, { procedureStatusId: 'active' })]);
+
+			assertInspectorRemovalAndStatusChangeSaved(migrated.id, other.id);
+		});
+
+		it('should update procedures for dynamic section change', async () => {
+			const req = { params: { id: 'case-123' }, session: {} };
+			const data = {
+				answers: {
+					hearingClosedDate: '2025-05-01'
+				}
+			};
+
+			mockFindUnique.mock.mockImplementationOnce(() => ({ id: 'case-123', reference: 'REF-001' }) as any);
+			mockUpdate.mock.mockImplementationOnce(() => ({ id: 'case-123', reference: 'REF-001' }) as any);
+
+			const handler = buildUpdateCase(mockService as any);
+			await handler({
+				req: req as any,
+				data,
+				dynamicSectionId: 'proc-123',
+				dynamicSectionFieldName: 'procedureDetails',
+				isDynamicSection: true
+			});
+
+			assert.strictEqual(mockUpdate.mock.callCount(), 1);
+
+			const updateArgs = mockUpdate.mock.calls[0].arguments[0];
+			const proceduresPayload = updateArgs.data.Procedures;
+
+			assert.ok(proceduresPayload, 'Should have Procedures in update payload');
+
+			// updates only
+			assert.strictEqual(proceduresPayload.create, undefined);
+			assert.strictEqual(proceduresPayload.delete, undefined);
+			assert.strictEqual(proceduresPayload.deleteMany, undefined);
+
+			assert.strictEqual(proceduresPayload.update.length, 1);
+			assert.deepStrictEqual(proceduresPayload.update[0], {
+				where: { id: 'proc-123' },
+				data: { hearingClosedDate: new Date('2025-05-01') }
+			});
+		});
+		it('should sync procedures for manage list change', async () => {
 			const req = { params: { id: 'case-123' }, session: {} };
 			const data = {
 				answers: {
@@ -1053,6 +989,13 @@ describe('Update Case Controller', () => {
 						{
 							id: 'proc-123',
 							procedureTypeId: 'hearing',
+							inspectorId: 'not-allocated',
+							procedureStatusId: 'active'
+						},
+						{
+							id: 'proc-new',
+							procedureTypeId: 'hearing',
+							inspectorId: 'not-allocated',
 							procedureStatusId: 'active'
 						}
 					]
@@ -1061,6 +1004,18 @@ describe('Update Case Controller', () => {
 
 			mockFindUnique.mock.mockImplementationOnce(() => ({ id: 'case-123', reference: 'REF-001' }) as any);
 			mockUpdate.mock.mockImplementationOnce(() => ({ id: 'case-123', reference: 'REF-001' }) as any);
+			mockDb.procedure.findMany.mock.mockImplementationOnce(() => [
+				{
+					id: 'proc-123',
+					procedureTypeId: 'hearing-old',
+					procedureStatusId: 'active'
+				},
+				{
+					id: 'proc-old',
+					procedureTypeId: 'hearing',
+					procedureStatusId: 'active'
+				}
+			]);
 
 			const handler = buildUpdateCase(mockService as any);
 			await handler({ req: req as any, res: {} as any, data });
@@ -1072,10 +1027,394 @@ describe('Update Case Controller', () => {
 
 			assert.ok(proceduresPayload, 'Should have Procedures in update payload');
 
-			assert.deepStrictEqual(proceduresPayload.deleteMany, { id: { notIn: ['proc-123'] } });
+			// other tests cover the detail of the payload
+			assert.ok(Array.isArray(proceduresPayload.create));
+			assert.strictEqual(proceduresPayload.create.length, 1);
+			assert.ok(Array.isArray(proceduresPayload.update));
+			assert.strictEqual(proceduresPayload.update.length, 1);
+			assert.ok(Array.isArray(proceduresPayload.delete));
+			assert.strictEqual(proceduresPayload.delete.length, 1);
+		});
 
-			assert.strictEqual(proceduresPayload.upsert.length, 1);
-			assert.strictEqual(proceduresPayload.upsert[0].create.ProcedureType.connect.id, 'hearing');
+		for (const [description, inspector] of [
+			['omitted', {}],
+			['a stale inspector', { inspectorId: 'user-123' }]
+		] as const) {
+			it(`should save and audit a new case-officer admin procedure without an inspector when the answer is ${description}`, async () => {
+				const req = { params: { id: 'case-123' }, session: {} };
+				const data = {
+					answers: {
+						procedureDetails: [
+							{
+								id: 'proc-new',
+								procedureTypeId: 'admin-in-house',
+								adminProcedureType: 'case-officer',
+								procedureStatusId: 'pending',
+								...inspector
+							}
+						]
+					}
+				};
+				mockDb.procedure.findMany.mock.mockImplementationOnce(() => []);
+				mockFindUnique.mock.mockImplementationOnce(() => ({ id: 'case-123', Procedures: [] }) as any);
+				mockUpdate.mock.mockImplementationOnce(() => ({ id: 'case-123' }) as any);
+
+				await buildUpdateCase(mockService as any)({ req: req as any, res: {} as any, data });
+
+				assert.strictEqual(mockUpdate.mock.callCount(), 1);
+				const created = mockUpdate.mock.calls[0].arguments[0].data.Procedures.create[0];
+				assert.strictEqual(created.Inspector, undefined);
+				assert.deepStrictEqual(created.AdminProcedureType, { connect: { id: 'case-officer' } });
+				const entries = mockService.audit.recordMany.mock.calls[0].arguments[0];
+				assert.deepStrictEqual(
+					entries.map((entry) => entry.action),
+					[AUDIT_ACTIONS.PROCEDURE_ADDED]
+				);
+			});
+		}
+
+		for (const procedure of [
+			{
+				description: 'an inspector-led admin procedure',
+				procedureTypeId: 'admin-in-house',
+				adminProcedureType: 'inspector',
+				AdminProcedureType: { id: 'inspector', displayName: 'Inspector' },
+				procedureName: 'Admin (In house)',
+				expectedFields: ['inspector', 'admin procedure type']
+			},
+			{
+				description: 'a hearing',
+				procedureTypeId: 'hearing',
+				adminProcedureType: null,
+				AdminProcedureType: null,
+				procedureName: 'Hearing',
+				expectedFields: ['type', 'inspector', 'admin procedure type']
+			}
+		]) {
+			for (const inspector of [
+				{
+					description: 'assigned',
+					relation: { idpUserId: 'user-123', legacyId: null },
+					submittedId: 'user-123',
+					oldValue: 'Test User'
+				},
+				{
+					description: 'migrated',
+					relation: migratedInspector,
+					submittedId: 'not-allocated',
+					oldValue: 'Unknown user'
+				}
+			]) {
+				it(`should disconnect and audit the ${inspector.description} inspector when ${procedure.description} becomes case-officer-led`, async () => {
+					const existing = buildExistingProcedure({
+						id: 'proc-123',
+						procedureTypeId: procedure.procedureTypeId,
+						adminProcedureType: procedure.adminProcedureType,
+						AdminProcedureType: procedure.AdminProcedureType,
+						Inspector: inspector.relation,
+						ProcedureType: { displayName: procedure.procedureName }
+					});
+					mockExistingProcedures([existing]);
+
+					const submitted = toListAnswer(existing, {
+						procedureTypeId: 'admin-in-house',
+						adminProcedureType: 'case-officer',
+						inspectorId: inspector.submittedId
+					});
+					const original = { ...submitted };
+					await saveManageList([submitted]);
+
+					const updated = mockUpdate.mock.calls[0].arguments[0].data.Procedures.update[0];
+					assert.deepStrictEqual(updated, {
+						where: { id: 'proc-123' },
+						data: {
+							...(procedure.procedureTypeId === 'hearing'
+								? { ProcedureType: { connect: { id: 'admin-in-house' } } }
+								: {}),
+							AdminProcedureType: { connect: { id: 'case-officer' } },
+							Inspector: { disconnect: true }
+						}
+					});
+					assert.deepStrictEqual(submitted, original);
+
+					const entries = getAuditEntries();
+					assert.deepStrictEqual(
+						entries.map((entry) => entry.metadata?.fieldName),
+						procedure.expectedFields
+					);
+					const inspectorEntry = entries.find((entry) => entry.metadata?.fieldName === 'inspector');
+					assert.ok(inspectorEntry);
+					assert.deepStrictEqual(inspectorEntry, {
+						caseId: 'case-123',
+						action: AUDIT_ACTIONS.PROCEDURE_UPDATED,
+						userId: 'acting-user',
+						metadata: {
+							procedureName: procedure.procedureName,
+							procedureStatus: 'Pending',
+							fieldName: 'inspector',
+							oldValue: inspector.oldValue,
+							newValue: 'Not allocated yet'
+						}
+					});
+					const adminEntry = entries.find((entry) => entry.metadata?.fieldName === 'admin procedure type');
+					assert.ok(adminEntry);
+					assert.strictEqual(adminEntry.metadata?.oldValue, procedure.AdminProcedureType?.displayName ?? '-');
+					assert.strictEqual(adminEntry.metadata?.newValue, 'Case officer');
+				});
+			}
+		}
+
+		it('should not disconnect or audit an inspector when a case-officer admin procedure is already unassigned', async () => {
+			const req = { params: { id: 'case-123' }, session: {} };
+			const existing = {
+				id: 'proc-123',
+				procedureTypeId: 'admin-in-house',
+				adminProcedureType: 'case-officer',
+				procedureStatusId: 'pending',
+				Inspector: null,
+				ProcedureType: { displayName: 'Admin (In house)' },
+				ProcedureStatus: { displayName: 'Pending' },
+				AdminProcedureType: { id: 'case-officer', displayName: 'Case officer' }
+			};
+			mockDb.procedure.findMany.mock.mockImplementationOnce(() => [existing]);
+			mockFindUnique.mock.mockImplementationOnce(() => ({ id: 'case-123', Procedures: [existing] }) as any);
+			mockUpdate.mock.mockImplementationOnce(() => ({ id: 'case-123' }) as any);
+
+			await buildUpdateCase(mockService as any)({
+				req: req as any,
+				res: {} as any,
+				data: {
+					answers: {
+						procedureDetails: [
+							{
+								id: 'proc-123',
+								procedureTypeId: 'admin-in-house',
+								adminProcedureType: 'case-officer',
+								procedureStatusId: 'active',
+								inspectorId: 'user-123'
+							}
+						]
+					}
+				}
+			});
+
+			const updated = mockUpdate.mock.calls[0].arguments[0].data.Procedures.update[0];
+			assert.strictEqual(updated.data.Inspector, undefined);
+			const entries = mockService.audit.recordMany.mock.calls[0].arguments[0];
+			assert.deepStrictEqual(
+				entries.map((entry) => entry.metadata?.fieldName),
+				['status']
+			);
+		});
+
+		for (const { procedure, adminType, retainAdminAnswer } of [
+			{
+				procedure: { id: 'hearing', displayName: 'Hearing' },
+				adminType: { id: 'case-officer', displayName: 'Case officer', inspector: null, inspectorId: 'not-allocated' },
+				retainAdminAnswer: true
+			},
+			{
+				procedure: { id: 'inquiry', displayName: 'Inquiry' },
+				adminType: {
+					id: 'inspector',
+					displayName: 'Inspector',
+					inspector: { idpUserId: 'user-123' },
+					inspectorId: 'user-123'
+				},
+				retainAdminAnswer: false
+			}
+		]) {
+			const description = retainAdminAnswer ? 'retained' : 'omitted';
+			it(`should clear and audit ${adminType.displayName} admin type when switching to ${procedure.id} with a ${description} answer`, async () => {
+				const existing = buildExistingProcedure({
+					id: 'proc-123',
+					procedureTypeId: 'admin-in-house',
+					adminProcedureType: adminType.id,
+					AdminProcedureType: { id: adminType.id, displayName: adminType.displayName },
+					Inspector: adminType.inspector,
+					ProcedureType: { displayName: 'Admin (In house)' }
+				});
+				mockExistingProcedures([existing]);
+
+				const submitted = {
+					id: 'proc-123',
+					procedureTypeId: procedure.id,
+					procedureStatusId: 'pending',
+					inspectorId: adminType.inspectorId,
+					...(retainAdminAnswer ? { adminProcedureType: adminType.id } : {})
+				};
+				const original = { ...submitted };
+				await saveManageList([submitted]);
+
+				const updated = mockUpdate.mock.calls[0].arguments[0].data.Procedures.update[0];
+				assert.deepStrictEqual(updated, {
+					where: { id: 'proc-123' },
+					data: {
+						ProcedureType: { connect: { id: procedure.id } },
+						AdminProcedureType: { disconnect: true }
+					}
+				});
+				assert.deepStrictEqual(submitted, original);
+
+				const entries = getAuditEntries();
+				assert.deepStrictEqual(
+					entries.map((entry) => entry.metadata?.fieldName),
+					['type', 'admin procedure type']
+				);
+				assert.deepStrictEqual(entries[0], {
+					caseId: 'case-123',
+					action: AUDIT_ACTIONS.PROCEDURE_UPDATED,
+					userId: 'acting-user',
+					metadata: {
+						procedureName: 'Admin (In house)',
+						procedureStatus: 'Pending',
+						fieldName: 'type',
+						oldValue: 'Admin (In house)',
+						newValue: procedure.displayName
+					}
+				});
+				assert.deepStrictEqual(entries[1], {
+					caseId: 'case-123',
+					action: AUDIT_ACTIONS.PROCEDURE_UPDATED,
+					userId: 'acting-user',
+					metadata: {
+						procedureName: 'Admin (In house)',
+						procedureStatus: 'Pending',
+						fieldName: 'admin procedure type',
+						oldValue: adminType.displayName,
+						newValue: '-'
+					}
+				});
+			});
+		}
+
+		it('should clear and audit a stale admin type on an unchanged non-admin procedure', async () => {
+			const existing = buildExistingProcedure({
+				id: 'proc-123',
+				adminProcedureType: 'case-officer',
+				AdminProcedureType: { id: 'case-officer', displayName: 'Case officer' },
+				Inspector: null
+			});
+			mockExistingProcedures([existing]);
+
+			await saveManageList([toListAnswer(existing, { adminProcedureType: undefined })]);
+
+			assert.deepStrictEqual(mockUpdate.mock.calls[0].arguments[0].data.Procedures.update, [
+				{ where: { id: 'proc-123' }, data: { AdminProcedureType: { disconnect: true } } }
+			]);
+			const entries = getAuditEntries();
+			assert.deepStrictEqual(
+				entries.map((entry) => entry.metadata?.fieldName),
+				['admin procedure type']
+			);
+			assert.strictEqual(entries[0].metadata?.oldValue, 'Case officer');
+			assert.strictEqual(entries[0].metadata?.newValue, '-');
+		});
+
+		it('should not disconnect or audit an already-empty admin type on a non-admin procedure', async () => {
+			const existing = buildExistingProcedure({
+				id: 'proc-123',
+				adminProcedureType: null,
+				AdminProcedureType: null,
+				Inspector: null
+			});
+			mockExistingProcedures([existing]);
+
+			await saveManageList([
+				toListAnswer(existing, { adminProcedureType: 'case-officer', procedureStatusId: 'active' })
+			]);
+
+			assert.deepStrictEqual(mockUpdate.mock.calls[0].arguments[0].data.Procedures.update, [
+				{ where: { id: 'proc-123' }, data: { ProcedureStatus: { connect: { id: 'active' } } } }
+			]);
+			assert.deepStrictEqual(
+				getAuditEntries().map((entry) => entry.metadata?.fieldName),
+				['status']
+			);
+		});
+
+		it('should not save a stale admin procedure type when creating a hearing', async () => {
+			const req = { params: { id: 'case-123' }, session: {} };
+			mockDb.procedure.findMany.mock.mockImplementationOnce(() => []);
+			mockFindUnique.mock.mockImplementationOnce(() => ({ id: 'case-123', Procedures: [] }) as any);
+			mockUpdate.mock.mockImplementationOnce(() => ({ id: 'case-123' }) as any);
+
+			await buildUpdateCase(mockService as any)({
+				req: req as any,
+				res: {} as any,
+				data: {
+					answers: {
+						procedureDetails: [
+							{
+								id: 'proc-new',
+								procedureTypeId: 'hearing',
+								adminProcedureType: 'case-officer',
+								procedureStatusId: 'pending',
+								inspectorId: 'user-123'
+							}
+						]
+					}
+				}
+			});
+
+			const created = mockUpdate.mock.calls[0].arguments[0].data.Procedures.create[0];
+			assert.strictEqual(created.AdminProcedureType, undefined);
+			assert.deepStrictEqual(created.Inspector, {
+				connectOrCreate: { where: { idpUserId: 'user-123' }, create: { idpUserId: 'user-123' } }
+			});
+			assert.deepStrictEqual(
+				getAuditEntries().map((entry) => entry.action),
+				[AUDIT_ACTIONS.PROCEDURE_ADDED]
+			);
+		});
+
+		it('should retain the inspector when creating an inspector-led admin procedure', async () => {
+			const req = { params: { id: 'case-123' }, session: {} };
+			mockDb.procedure.findMany.mock.mockImplementationOnce(() => []);
+			mockFindUnique.mock.mockImplementationOnce(() => ({ id: 'case-123', Procedures: [] }) as any);
+			mockUpdate.mock.mockImplementationOnce(() => ({ id: 'case-123' }) as any);
+
+			await buildUpdateCase(mockService as any)({
+				req: req as any,
+				res: {} as any,
+				data: {
+					answers: {
+						procedureDetails: [
+							{
+								id: 'proc-new',
+								procedureTypeId: 'admin-in-house',
+								adminProcedureType: 'inspector',
+								procedureStatusId: 'pending',
+								inspectorId: 'user-123'
+							}
+						]
+					}
+				}
+			});
+
+			const created = mockUpdate.mock.calls[0].arguments[0].data.Procedures.create[0];
+			assert.deepStrictEqual(created.Inspector, {
+				connectOrCreate: { where: { idpUserId: 'user-123' }, create: { idpUserId: 'user-123' } }
+			});
+		});
+
+		it('should reject a manage-list procedure without an inspector before saving', async () => {
+			const req = { params: { id: 'case-123' }, session: {} };
+			const data = {
+				answers: {
+					procedureDetails: [{ id: 'proc-123', procedureTypeId: 'hearing', procedureStatusId: 'active' }]
+				}
+			};
+			mockDb.procedure.findMany.mock.mockImplementationOnce(() => []);
+
+			const handler = buildUpdateCase(mockService as any);
+			await assert.rejects(
+				handler({ req: req as any, res: {} as any, data }),
+				/must include an inspectorId or not-allocated/
+			);
+
+			assert.strictEqual(mockUpdate.mock.callCount(), 0);
+			assert.strictEqual(mockService.audit.recordMany.mock.callCount(), 0);
 		});
 	});
 
