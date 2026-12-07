@@ -344,7 +344,7 @@ export const mapNotes = (unmappedCaseNotes: Omit<CaseNoteFields, 'Case'>[], user
 				dayOfWeek: getDayFromISODate(caseNote.createdAt),
 				time: dateISOStringToDisplayTime12hr(caseNote.createdAt),
 				commentText: nl2br(caseNote.comment),
-				truncatedCommentText: nl2br(truncateComment(caseNote.comment, `/cases/${caseId}/case-notes`)),
+				truncatedCommentText: nl2br(truncateComment(caseNote.comment, `/cases/${caseId}/case-notes/all`)),
 				userName,
 				changedDate: caseNote.updatedAt ? dateISOStringToDisplayDate(caseNote.updatedAt) : null
 			};

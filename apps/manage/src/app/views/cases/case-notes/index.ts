@@ -30,10 +30,13 @@ export function createRoutes(service: ManageService): IRouter {
 
 	router
 		.route('/')
-		// Gets the full case notes page
-		.get(validateIdFormat, viewCaseNotes)
 		// Creates a single case note from case details page
 		.post(validateIdFormat, validateCaseNotesMiddleware, createCaseNote);
+
+	router
+		.route('/all')
+		// Full list of case notes, linked from the case notes tab
+		.get(validateIdFormat, viewCaseNotes);
 
 	router
 		.route('/:noteId/edit')
