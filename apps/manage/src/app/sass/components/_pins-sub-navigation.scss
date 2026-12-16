@@ -1,0 +1,17 @@
+@use 'node_modules/govuk-frontend/dist/govuk/index' as govuk;
+
+/**
+* styles for the sub navigation on individual case
+* changes the colour of the active link to match the PINS brand colour
+* Makes the active link bold
+*/
+
+.pins-sub-navigation {
+	.moj-sub-navigation__link[aria-current='page'] {
+		font-weight: 700;
+	}
+
+	.moj-sub-navigation__link[aria-current='page']:not(:focus)::before {
+		background-color: govuk.govuk-colour('turquoise');
+	}
+}

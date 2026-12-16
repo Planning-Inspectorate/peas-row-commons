@@ -91,9 +91,8 @@ export function buildCreateCaseNote(service: ManageService): CommentBodyHandler 
 
 		logger.info({ caseId: id }, 'case note created');
 
-		// Return back to case view page
-		const viewCaseUrl = req.baseUrl.replace(/\/case-notes\/?$/, '');
-		res.redirect(viewCaseUrl);
+		// Return to the case notes page so the new note is visible
+		res.redirect(req.baseUrl);
 	};
 }
 
@@ -206,7 +205,7 @@ export function buildViewCaseNotes(service: ManageService): CommentHandler {
 			reference: caseRow?.reference,
 			backLinkUrl: `/cases/${id}`,
 			backLinkText: 'Back to case details',
-			currentUrl: req.originalUrl,
+			currentUrl: req.originalUrl.replace(/\/all\/?$/, ''),
 			...notes
 		});
 	};
@@ -290,7 +289,7 @@ export function buildUpdateCaseNote(service: ManageService): CommentBodyHandler 
 		addSessionData(req, caseId, { updated: { message: 'Case note changed' } });
 
 		// Return back to case view page
-		res.redirect(`/cases/${caseId}`);
+		res.redirect(`/cases/${caseId}/case-notes`);
 	};
 }
 
@@ -369,6 +368,6 @@ export function buildDeleteCaseNote(service: ManageService): CommentHandler {
 		addSessionData(req, caseId, { updated: { message: 'Case note removed' } });
 
 		// Return back to case view page
-		res.redirect(`/cases/${caseId}`);
+		res.redirect(`/cases/${caseId}/case-notes`);
 	};
 }

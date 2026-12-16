@@ -60,8 +60,9 @@ describe('buildValidateCaseNotesMiddleware', () => {
 		// Should redirect
 		assert.strictEqual(res.redirect.mock.callCount(), 1);
 
-		// Check redirect URL logic: removes /case-notes
-		const expectedUrl = '/case/123';
+		// Should redirect back to the case notes page
+		assert.strictEqual(res.redirect.mock.callCount(), 1);
+		const expectedUrl = '/case/123/case-notes';
 		assert.deepStrictEqual(res.redirect.mock.calls[0].arguments, [expectedUrl]);
 	});
 

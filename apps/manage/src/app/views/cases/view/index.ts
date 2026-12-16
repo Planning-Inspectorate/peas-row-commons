@@ -52,8 +52,8 @@ export function createRoutes(service: ManageService) {
 	// Load case note routes
 	router.use('/case-notes', caseNoteRoutes);
 
-	// View case
-	router.get('/', validateIdFormat, resetRemovedListItems, getJourney, asyncHandler(viewCaseDetails));
+	// View case (overview) or a tab, e.g. /cases/:id/procedures
+	router.get(['/', '/:tab'], validateIdFormat, resetRemovedListItems, getJourney, asyncHandler(viewCaseDetails));
 
 	const getJourneyResponse = buildGetJourneyResponseFromSession(JOURNEY_ID);
 

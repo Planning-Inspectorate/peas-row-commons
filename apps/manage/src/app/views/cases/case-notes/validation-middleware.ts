@@ -28,10 +28,9 @@ export function buildValidateCaseNotesMiddleware(): CommentBodyHandler {
 				});
 			}
 
-			// For creating new notes, redirect back to case details
+			// For creating new notes, redirect back to the case notes page so the errors and form show together
 			addSessionData(req, id, { updateErrors: errors }, 'cases');
-			const url = req.baseUrl.replace(/\/case-notes\/?$/, '');
-			return res.redirect(url);
+			return res.redirect(req.baseUrl);
 		}
 
 		if (next) next();

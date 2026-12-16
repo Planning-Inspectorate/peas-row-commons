@@ -51,8 +51,7 @@
 	{# 4 is the maximum number currently allowed #}
 	{% if (params.totalNotes > params.max) %}
 		<p class="govuk-body govuk-!-text-align-centre">
-			<a class="govuk-link govuk-link--no-visited-state" href="{{ params.baseUrl }}/case-notes" data-cy="show-all-notes-link">
-				Show all notes
+			<a class="govuk-link govuk-link--no-visited-state" href="{{ params.baseUrl }}/case-notes/all" data-cy="show-all-notes-link">				Show all notes
 			</a>
 		</p>
 	{% endif %}

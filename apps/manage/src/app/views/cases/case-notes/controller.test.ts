@@ -353,7 +353,7 @@ describe('Case Notes Controller', () => {
 			await handler(req as any, res as any, mockNext);
 
 			assert.strictEqual(res.redirect.mock.callCount(), 1);
-			assert.deepStrictEqual(res.redirect.mock.calls[0].arguments, ['/cases/case-123']);
+			assert.deepStrictEqual(res.redirect.mock.calls[0].arguments, ['/cases/case-123/case-notes']);
 		});
 
 		it('should log info messages before and after update', async () => {
@@ -546,7 +546,7 @@ describe('Case Notes Controller', () => {
 			const req = {
 				params: { id: 'case-123' },
 				body: { comment: 'New case note' },
-				baseUrl: '/cases/case-123/case-notes',
+				baseUrl: '/cases/case-123/case-notes/',
 				session: { account: { localAccountId: 'user-789' } }
 			};
 			const res = newMockRes();
@@ -555,7 +555,7 @@ describe('Case Notes Controller', () => {
 
 			assert.strictEqual(mockDb.$transaction.mock.callCount(), 1);
 			assert.strictEqual(res.redirect.mock.callCount(), 1);
-			assert.deepStrictEqual(res.redirect.mock.calls[0].arguments, ['/cases/case-123']);
+			assert.deepStrictEqual(res.redirect.mock.calls[0].arguments, ['/cases/case-123/case-notes/']);
 		});
 
 		it('should record audit with CASE_NOTE_ADDED action', async () => {
@@ -730,7 +730,7 @@ describe('Case Notes Controller', () => {
 			await handler(req as any, res as any, mockNext);
 
 			assert.strictEqual(res.redirect.mock.callCount(), 1);
-			assert.deepStrictEqual(res.redirect.mock.calls[0].arguments, ['/cases/case-abc']);
+			assert.deepStrictEqual(res.redirect.mock.calls[0].arguments, ['/cases/case-abc/case-notes/']);
 		});
 	});
 
@@ -878,6 +878,24 @@ describe('Case Notes Controller', () => {
 
 			assert.strictEqual(res.render.mock.callCount(), 0, 'Should not render view when DB error occurs');
 		});
+		it('should strip /all from currentUrl on the full notes list', async () => {
+			const mockService = createMockService();
+			mockService.db.case.findUnique.mock.mockImplementationOnce(() =>
+				Promise.resolve({ id: 'case-123', name: 'Case', reference: 'REF-001', Notes: [] })
+			);
+
+			const handler = buildViewCaseNotes(mockService);
+			const req = {
+				params: { id: 'case-123' },
+				originalUrl: '/cases/case-123/case-notes/all',
+				session: {}
+			};
+			const res = newMockRes();
+
+			await handler(req as any, res as any, mockNext);
+
+			assert.strictEqual(res.render.mock.calls[0].arguments[1].currentUrl, '/cases/case-123/case-notes');
+		});
 	});
 
 	describe('buildViewDeleteCaseNote', () => {
@@ -995,7 +1013,7 @@ describe('Case Notes Controller', () => {
 			await handler(req as any, res as any, mockNext);
 
 			assert.strictEqual(res.redirect.mock.callCount(), 1);
-			assert.deepStrictEqual(res.redirect.mock.calls[0].arguments, ['/cases/case-123']);
+			assert.deepStrictEqual(res.redirect.mock.calls[0].arguments, ['/cases/case-123/case-notes']);
 		});
 
 		it('should log info messages before and after delete', async () => {

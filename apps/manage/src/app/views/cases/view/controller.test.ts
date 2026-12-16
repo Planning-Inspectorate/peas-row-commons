@@ -20,8 +20,9 @@ describe('Case Controller', () => {
 
 	describe('buildViewCaseDetails', () => {
 		it('should throw if no id param', async () => {
-			const mockReq = { params: {}, session: {} };
+			const mockReq = { params: {}, query: {}, session: {} };
 			const mockRes = newMockRes();
+			mockRes.locals.journey = { sections: [] };
 			const handler = buildViewCaseDetails();
 
 			await assert.rejects(() => handler(mockReq as any, mockRes as any, mockNext), /id must be a single string value/);
